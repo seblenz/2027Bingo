@@ -74,14 +74,15 @@ export function overlap(title: string, terms: string[]): number {
 const titleKey = (title: string) => plainWords(title).join(" ");
 
 // Keeps headlines from the start date onward that share at least one word,
-// best overlap first, newest first when equal, without duplicates.
+// best overlap first, without duplicates. Equal headlines stay in the order of
+// the news source, which puts the most relevant ones first.
 export function rankHeadlines(headlines: Headline[], terms: string[], newsFrom: string): Headline[] {
   const seen = new Set<string>();
   return headlines
     .filter((h) => /^https?:\/\//i.test(h.url) && h.title && h.date.slice(0, 10) >= newsFrom)
     .map((h) => ({ h, score: overlap(h.title, terms) }))
     .filter(({ score }) => score > 0)
-    .sort((a, b) => b.score - a.score || b.h.date.localeCompare(a.h.date))
+    .sort((a, b) => b.score - a.score)
     .filter(({ h }) => {
       const key = titleKey(h.title);
       if (seen.has(key)) return false;

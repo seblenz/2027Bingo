@@ -34,7 +34,7 @@ test("GDELT answers are read correctly, also with stray characters", () => {
   assert.deepEqual(scan.parseGdelt("{}"), []);
 });
 
-test("ranking: only 2027, best overlap first, then newest, no duplicates, no bad links", () => {
+test("ranking: only 2027, best overlap first, then the order of the source, no duplicates, no bad links", () => {
   const h = (title, date, url = "https://a.org/" + title) => ({ title, date, url, source: "s" });
   const ranked = scan.rankHeadlines([
     h("Fed cuts rate", "2026-12-31T23:59:59.000Z"),
@@ -45,7 +45,7 @@ test("ranking: only 2027, best overlap first, then newest, no duplicates, no bad
     h("The Fed again", "2027-03-01T00:00:00.000Z"),
     h("Fed cuts interest", "2027-02-01T00:00:00.000Z", "javascript:alert(1)"),
   ], ["Fed", "cuts", '"interest rates"'], "2027-01-01");
-  assert.deepEqual(ranked.map((x) => x.title), ["Fed cuts interest rates", "The Fed again", "Fed news"]);
+  assert.deepEqual(ranked.map((x) => x.title), ["Fed cuts interest rates", "Fed news", "The Fed again"]);
 });
 
 test("dismissed headlines stay hidden, even under a new link", () => {

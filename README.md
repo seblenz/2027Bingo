@@ -141,6 +141,7 @@ It reads only what every visitor can see. The group code is never included.
 - **After the lock,** the database refuses changes to texts and positions, and nobody new can join. Checking off, undoing and changing the news keywords still work all year.
 - **"First bingo"** goes by the time a line was checked off, not by the event date.
 - **The news scan only makes suggestions.** It compares words and cannot understand an article. You decide.
+- **Private use only.** Google allows its news feed only for personal, non-commercial use. Please do not turn this site into a business.
 
 ## Change a setting later
 
