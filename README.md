@@ -21,6 +21,17 @@ If you would like to see the design first, do step 6 now and come back to step 1
 
 ---
 
+## Before you start: make `main` the default branch
+
+`main` is the branch that holds the finished website. GitHub only runs the automatic backup from the default branch.
+
+1. Merge the pull request that adds the website, if you have not done so yet.
+2. Click **Settings** at the top of the repository. Stay on the page **General**.
+3. Under **Default branch**, click the icon with the two arrows, choose `main`, and click **Update**.
+4. Confirm with **I understand, update the default branch**.
+
+✅ **It worked if** `main` is shown under **Default branch**, and the front page of the repository shows this guide.
+
 ## Step 1: Create the Supabase project
 
 Supabase is the free service that stores the cards.
