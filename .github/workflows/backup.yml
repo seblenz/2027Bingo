@@ -1,0 +1,46 @@
+# Keeps the project alive and saves a backup.
+#
+# Every day:             reads the public cards once, so Supabase sees activity.
+# Mondays and Thursdays: also saves them as a dated file in "backups".
+#                        That commit keeps GitHub from switching off this schedule.
+#
+# To run it by hand: Actions tab > "Backup and keep alive" > "Run workflow".
+name: Backup and keep alive
+
+on:
+  schedule:
+    - cron: "23 5 * * 1,4" # Mondays and Thursdays, with backup
+    - cron: "41 17 * * *" # every day, reading only
+  workflow_dispatch:
+
+permissions:
+  contents: write # needed to save the backup file
+
+concurrency:
+  group: backup
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the public cards
+        run: node scripts/backup.mjs
+        env:
+          SAVE_BACKUP: ${{ github.event_name == 'workflow_dispatch' || github.event.schedule == '23 5 * * 1,4' }}
+
+      - name: Save the backup file
+        run: |
+          mkdir -p backups
+          git add backups
+          if git diff --cached --quiet; then
+            echo "Nothing new to save."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Backup $(date -u +%F)"
+          git pull --rebase
+          git push
