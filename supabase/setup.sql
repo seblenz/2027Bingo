@@ -22,15 +22,27 @@ create table if not exists public.settings (
   categories  text[] not null check (cardinality(categories) between 1 and 6),
   news_from   date not null,                              -- older news is ignored
   news_until  date not null,                              -- last possible event date
+  shuffled_at timestamptz,                                -- when the final shuffle happened
   check (news_until > news_from)
 );
+
+-- Upgrade for databases created before the final shuffle existed. It runs only once.
+do $$
+begin
+  if not exists (select 1 from information_schema.columns
+                  where table_schema = 'public' and table_name = 'settings' and column_name = 'shuffled_at') then
+    alter table public.settings add column shuffled_at timestamptz;
+    update public.settings set max_players = 50 where id = 1 and max_players = 10;
+  end if;
+end
+$$;
 
 insert into public.settings (id, lock_at, max_players, categories, news_from, news_until)
 values (
   1,
   -- "End of January 10" is the first moment of January 11, New York time.
   timestamp '2027-01-11 00:00:00' at time zone 'America/New_York',
-  10,
+  50,
   array['Social', 'Economic', 'Political'],
   date '2027-01-01',
   date '2027-12-31'
@@ -247,14 +259,35 @@ begin
 end
 $$;
 
+-- Uses the real time of this very moment, also for a request that had to wait.
 create or replace function private.is_locked()
 returns boolean
 language sql
-stable
+volatile
 security definer
 set search_path = ''
 as $$
-  select now() >= lock_at from public.settings where id = 1
+  select clock_timestamp() >= lock_at from public.settings where id = 1
+$$;
+
+-- Moves predictions to random squares (never the centre).
+-- Checks, links and dates stay attached to their prediction.
+-- Without a player, every card is shuffled.
+create or replace function private.shuffle_squares(p_player_id uuid default null)
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  update public.predictions p
+     set position = spots.square
+    from (select id, player_id, row_number() over (partition by player_id order by id) as n
+            from public.predictions
+           where p_player_id is null or player_id = p_player_id) mine
+    join (select pl.id as player_id, square, row_number() over (partition by pl.id order by random()) as n
+            from public.players pl cross join generate_series(0, 24) as square
+           where square <> 12) spots using (player_id, n)
+   where p.id = mine.id
 $$;
 
 -- Removes line breaks, control characters and repeated spaces.
@@ -271,6 +304,7 @@ $$;
 -- ----------------------------------------------------------------------------
 --  6. FUNCTIONS THE WEBSITE USES
 --  Every one of them checks the group code before doing anything.
+--  The only exception is the final shuffle, which explains itself below.
 -- ----------------------------------------------------------------------------
 
 create or replace function public.check_group_code(p_code text)
@@ -332,7 +366,6 @@ declare
   v_old      public.predictions;
 begin
   if v_refused is not null then return private.fail(v_refused); end if;
-  if private.is_locked() then return private.fail('locked'); end if;
   if p_position is null or p_position not between 0 and 24 or p_position = 12 then
     return private.fail('bad_square');
   end if;
@@ -344,8 +377,10 @@ begin
   end if;
 
   -- Locking the player row makes two devices save one after the other.
-  perform 1 from public.players where id = p_player_id for update;
+  perform 1 from public.players where id = p_player_id for no key update;
   if not found then return private.fail('no_player'); end if;
+  -- Checked only now, because this request may have waited for the final shuffle.
+  if private.is_locked() then return private.fail('locked'); end if;
 
   select * into v_old from public.predictions
    where player_id = p_player_id and position = p_position;
@@ -384,7 +419,7 @@ begin
 end
 $$;
 
--- Moves a player's predictions to random squares (never the centre).
+-- Shuffles one card, as often as the player likes before the lock.
 create or replace function public.shuffle_card(p_code text, p_player_id uuid)
 returns jsonb
 language plpgsql
@@ -395,19 +430,40 @@ declare
   v_refused text := private.refuse_code(p_code);
 begin
   if v_refused is not null then return private.fail(v_refused); end if;
+  perform 1 from public.players where id = p_player_id for no key update;
+  if not found then return private.fail('no_player'); end if;
   if private.is_locked() then return private.fail('locked'); end if;
 
-  perform 1 from public.players where id = p_player_id for update;
-  if not found then return private.fail('no_player'); end if;
-
-  update public.predictions p
-     set position = spots.square
-    from (select id, row_number() over (order by random()) as n
-            from public.predictions where player_id = p_player_id) mine
-    join (select square, row_number() over (order by random()) as n
-            from generate_series(0, 24) as square where square <> 12) spots using (n)
-   where p.id = mine.id;
+  perform private.shuffle_squares(p_player_id);
   return jsonb_build_object('ok', true);
+end
+$$;
+
+-- The final shuffle: once the cards are locked, every card is shuffled exactly
+-- once, so nobody can plan a line. The first visitor after the lock starts it.
+-- It needs no group code, because it cannot do anything else: before the lock
+-- and after the first time it changes nothing.
+create or replace function public.final_shuffle()
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_settings public.settings;
+begin
+  -- Locking the row makes simultaneous visitors wait, so only one can shuffle.
+  select * into v_settings from public.settings where id = 1 for update;
+  -- If the lock date is moved to a later day, the cards are shuffled again then.
+  if clock_timestamp() < v_settings.lock_at or v_settings.shuffled_at >= v_settings.lock_at then
+    return jsonb_build_object('ok', true, 'shuffled', false);
+  end if;
+
+  -- Wait for players who are saving at this very moment.
+  perform 1 from public.players order by id for no key update;
+  perform private.shuffle_squares();
+  update public.settings set shuffled_at = clock_timestamp() where id = 1;
+  return jsonb_build_object('ok', true, 'shuffled', true);
 end
 $$;
 
@@ -596,6 +652,7 @@ revoke all on function
   public.save_prediction(text, uuid, int, text, text, text),
   public.delete_prediction(text, uuid),
   public.shuffle_card(text, uuid),
+  public.final_shuffle(),
   public.set_keywords(text, uuid, text),
   public.check_square(text, uuid, uuid, text, date),
   public.uncheck_square(text, uuid),
@@ -605,13 +662,14 @@ revoke all on function
   public.scan_gdelt_wait()
 from public, anon, authenticated, service_role;
 
--- The website (these all check the group code):
+-- The website (these all check the group code, except the final shuffle):
 grant execute on function
   public.check_group_code(text),
   public.add_player(text, text),
   public.save_prediction(text, uuid, int, text, text, text),
   public.delete_prediction(text, uuid),
   public.shuffle_card(text, uuid),
+  public.final_shuffle(),
   public.set_keywords(text, uuid, text),
   public.check_square(text, uuid, uuid, text, date),
   public.uncheck_square(text, uuid),
@@ -628,4 +686,9 @@ to service_role;
 -- Tell the web interface of the database to notice the new functions right away.
 notify pgrst, 'reload schema';
 
-select 'Bingo 2027 database is ready. Next: set your group code (README step 3).' as result;
+select format(
+  'Bingo 2027 database is ready. Players allowed: %s. Group code: %s',
+  (select max_players from public.settings where id = 1),
+  case when exists (select 1 from private.group_code)
+       then 'already set.' else 'not set yet, see README step 3.' end
+) as result;

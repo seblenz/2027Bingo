@@ -33,11 +33,14 @@ async function read(query) {
 
 try {
   // Columns are listed one by one, so nothing private can slip in later.
-  const [settings, players, predictions] = await Promise.all([
+  // Each player comes with their own predictions, because Supabase sends at most
+  // 1000 rows per list and 50 full cards have 1200 predictions.
+  const [settings, cards] = await Promise.all([
     read("settings?select=lock_at,max_players,categories,news_from,news_until"),
-    read("players?select=id,name,created_at&order=created_at,id"),
-    read("predictions?select=id,player_id,position,text,category,keywords,created_at,updated_at,checked_at,checked_by,news_url,event_date&order=player_id,position"),
+    read("players?select=id,name,created_at,predictions!predictions_player_id_fkey(id,player_id,position,text,category,keywords,created_at,updated_at,checked_at,checked_by,news_url,event_date)&order=created_at,id&predictions.order=position"),
   ]);
+  const players = cards.map(({ id, name, created_at }) => ({ id, name, created_at }));
+  const predictions = cards.flatMap((card) => card.predictions);
   if (!settings.length) throw new Error("The database is empty. Was setup.sql run?");
   console.log(`Read ${players.length} players and ${predictions.length} predictions.`);
 
