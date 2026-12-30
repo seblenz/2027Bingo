@@ -53,6 +53,14 @@ test("first bingo goes to the line that was completed earliest", () => {
   assert.equal(L.firstBingo(L.leaderboard(players, [])), null);
 });
 
+test("the final shuffle counts only if it happened after the lock", () => {
+  const lock_at = "2027-01-11T05:00:00+00:00";
+  assert.equal(L.isShuffled({ lock_at, shuffled_at: null }), false);
+  assert.equal(L.isShuffled({ lock_at }), false);
+  assert.equal(L.isShuffled({ lock_at, shuffled_at: "2027-01-10T12:00:00+00:00" }), false);
+  assert.equal(L.isShuffled({ lock_at, shuffled_at: "2027-01-11T05:00:01+00:00" }), true);
+});
+
 test("cards lock exactly at the end of January 10 in New York", () => {
   const lock = "2027-01-11T05:00:00+00:00";
   assert.equal(L.isLocked(new Date("2027-01-10T23:59:59-05:00"), lock), false);

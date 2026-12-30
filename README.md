@@ -57,7 +57,9 @@ Supabase is the free service that stores the cards.
 5. Click **Run**.
 6. Supabase asks you to confirm, because the file "includes destructive operations". That is expected: the site must be able to delete a prediction when a player asks for it. Click **Run query**.
 
-✅ **It worked if** you see this below the text: `Bingo 2027 database is ready. Next: set your group code (README step 3).`
+✅ **It worked if** you see this below the text: `Bingo 2027 database is ready. Players allowed: 50. Group code: not set yet, see README step 3.`
+
+**Updating later:** if `setup.sql` has changed, do this step again. Your players, predictions and group code stay as they are, and the message then ends with `Group code: already set.`
 
 ## Step 3: Set the group code
 
@@ -149,6 +151,7 @@ It reads only what every visitor can see. The group code is never included.
 
 - **Everything is public.** Anyone with the link can see names and predictions. Backups stay in this public repository, even if you delete something from a card later. Please use only first names or nicknames.
 - **There are no accounts.** Whoever has the group code can pick any name. This works on trust.
+- **The final shuffle:** when the cards lock, every card is shuffled once, so nobody can plan a line. The first visit to the website after the lock starts it. Texts, checks and links stay with their prediction. It happens only once.
 - **After the lock,** the database refuses changes to texts and positions, and nobody new can join. Checking off, undoing and changing the news keywords still work all year.
 - **"First bingo"** goes by the time a line was checked off, not by the event date.
 - **The news scan only makes suggestions.** It compares words and cannot understand an article. You decide.
@@ -159,16 +162,16 @@ It reads only what every visitor can see. The group code is never included.
 In Supabase, open the **SQL Editor**, paste one of these, change the value and click **Run**.
 Then reload the website.
 
-Move the lock date. Always enter the day **after** the last open day (this example locks at the end of January 17):
+Move the lock date. Always enter the day **after** the last open day (this example locks at the end of January 17). If the cards were already shuffled, they are shuffled again at the new date:
 
 ```sql
 update public.settings set lock_at = timestamp '2027-01-18 00:00' at time zone 'America/New_York' where id = 1;
 ```
 
-Allow more players:
+Change how many players may join. The highest possible number is 50:
 
 ```sql
-update public.settings set max_players = 12 where id = 1;
+update public.settings set max_players = 30 where id = 1;
 ```
 
 Change the categories. Existing predictions keep their old category:

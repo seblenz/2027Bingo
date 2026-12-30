@@ -8,7 +8,7 @@
 
   const SETTINGS = {
     lock_at: "2027-01-11T05:00:00Z", // end of January 10, 2027 in New York
-    max_players: 10,
+    max_players: 50,
     categories: ["Social", "Economic", "Political"],
     news_from: "2027-01-01",
     news_until: "2027-12-31",
@@ -186,7 +186,8 @@
 
       async getState() {
         const { players, predictions } = states[preview];
-        return copy({ settings: SETTINGS, players, predictions });
+        const shuffled_at = isLocked(now(), SETTINGS.lock_at) ? SETTINGS.lock_at : null;
+        return copy({ settings: { ...SETTINGS, shuffled_at }, players, predictions });
       },
 
       async call(name, input) {

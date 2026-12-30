@@ -3,6 +3,8 @@
 (function () {
   "use strict";
 
+  const { isLocked, isShuffled } = window.BingoLogic;
+
   class ApiError extends Error {
     constructor(code) { super(code); this.code = code; }
   }
@@ -45,18 +47,36 @@
       throw new ApiError("offline");
     }
 
+    // Each player comes with their own predictions. One long list of predictions
+    // would be cut off, because Supabase sends at most 1000 rows per list.
+    async function readAll() {
+      const [settings, cards] = await Promise.all([
+        read("settings?select=*"),
+        read("players?select=id,name,created_at,predictions!predictions_player_id_fkey(id,player_id,position,text,category,keywords,checked_at,checked_by,news_url,event_date)" +
+          "&order=created_at,id&predictions.order=position"),
+      ]);
+      if (!settings[0]) throw new ApiError("setup_missing");
+      return {
+        settings: settings[0],
+        players: cards.map(({ id, name, created_at }) => ({ id, name, created_at })),
+        predictions: cards.flatMap((card) => card.predictions),
+      };
+    }
+
     return {
       demo: false,
       now: () => new Date(),
 
       async getState() {
-        const [settings, players, predictions] = await Promise.all([
-          read("settings?select=lock_at,max_players,categories,news_from,news_until"),
-          read("players?select=id,name,created_at&order=created_at"),
-          read("predictions?select=id,player_id,position,text,category,keywords,checked_at,checked_by,news_url,event_date&order=position"),
-        ]);
-        if (!settings[0]) throw new ApiError("setup_missing");
-        return { settings: settings[0], players, predictions };
+        const state = await readAll();
+        const { settings } = state;
+        const due = isLocked(new Date(), settings.lock_at) && !isShuffled(settings);
+        // "shuffled_at" is missing until the newest setup.sql was run.
+        if (!due || settings.shuffled_at === undefined) return state;
+        // The first visitor after the lock starts the final shuffle. The database
+        // makes sure that it happens only once and never before the lock.
+        try { await this.call("final_shuffle", {}); } catch { return state; }
+        return readAll();
       },
 
       // Runs one database function. The answer always looks like

@@ -58,6 +58,9 @@
 
   const isLocked = (now, lockAt) => now.getTime() >= Date.parse(lockAt);
 
+  // The database notes when it shuffled all cards after the lock.
+  const isShuffled = ({ shuffled_at, lock_at }) => Boolean(shuffled_at) && Date.parse(shuffled_at) >= Date.parse(lock_at);
+
   // The lock is midnight, so the last open day is one moment earlier.
   function lastOpenDay(lockAt) {
     return new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "America/New_York" })
@@ -113,7 +116,7 @@
   }
 
   const api = {
-    SIZE, CENTER, LINES, cardStats, leaderboard, firstBingo, isLocked, lastOpenDay,
+    SIZE, CENTER, LINES, cardStats, leaderboard, firstBingo, isLocked, isShuffled, lastOpenDay,
     formatMoment, formatDay, dayOf, safeUrl, suggestKeywords,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

@@ -46,6 +46,7 @@
   let data = null;      // { settings, players, predictions }
   let loadError = null;
   let scan = null;      // the running or finished news scan
+  let showAll = false;  // the whole leaderboard, or only the top of it
 
   const storageKey = config.SUPABASE_URL && config.SUPABASE_PUBLISHABLE_KEY ? "bingo-2027" : "bingo-2027-demo";
   let me = { code: null, playerId: null };
@@ -215,7 +216,7 @@
     const content = [];
     if (data.players.length) {
       content.push(el("p", {}, "Pick your name:"),
-        el("div", { class: "names" }, data.players.map((p) => button(p.name, () => pick(p.id)))));
+        el("div", { class: "names" }, [...data.players].sort((a, b) => a.name.localeCompare(b.name)).map((p) => button(p.name, () => pick(p.id)))));
     }
     if (locked()) content.push(el("p", { class: "quiet" }, "New players can no longer join, because the predictions are locked."));
     else if (full) content.push(el("p", { class: "quiet" }, message("game_full")));
@@ -258,6 +259,7 @@
       el("ol", { class: "help" },
         el("li", {}, "Everyone fills a card with 24 predictions for 2027. The centre square is free."),
         settings && el("li", {}, `Cards lock at the end of ${L.lastOpenDay(settings.lock_at)}, New York time.`),
+        settings && settings.shuffled_at !== undefined && el("li", {}, "Right after that, every card is shuffled once. So it does not help to put likely predictions in a line."),
         el("li", {}, "When a prediction comes true, anyone in the group can check it off, on any card."),
         el("li", {}, "Five in a row, column or diagonal is a bingo. More lines win. If lines are equal, more squares win."),
         el("li", {}, "“First bingo” goes to the card whose line was checked off first."),
@@ -273,6 +275,9 @@
     const first = L.firstBingo(rows);
     const player = myself();
     const open = !locked();
+    // A long leaderboard starts with the top 10, plus the visitor's own row.
+    const short = rows.length > 12 && !showAll;
+    const shown = short ? rows.filter((row, i) => i < 10 || row.player.id === player?.id) : rows;
 
     return [
       el("h1", { class: "hidden" }, "Bingo 2027"),
@@ -287,12 +292,18 @@
           el("thead", {}, el("tr", {},
             el("th", { scope: "col" }, "#"), el("th", { scope: "col" }, "Player"),
             el("th", { scope: "col", class: "number" }, "Lines"), el("th", { scope: "col", class: "number" }, "Squares"))),
-          el("tbody", {}, rows.map((row) => el("tr", {},
+          el("tbody", {}, shown.map((row) => el("tr", {},
             el("td", {}, String(row.rank)),
             el("th", { scope: "row" }, el("a", { href: `#/card/${row.player.id}` }, row.player.name),
               first === row && el("span", { class: "tag" }, "★ First bingo")),
             el("td", { class: "number" }, String(row.stats.lines.length)),
             el("td", { class: "number" }, String(row.stats.checked)))))),
+        short && el("div", { class: "actions center" },
+          button(`Show all ${rows.length} players`, () => {
+            showAll = true;
+            render();
+            main.querySelectorAll(".board tbody a")[10]?.focus({ preventScroll: true });
+          }, { "data-key": "show-all" })),
         el("p", { class: "center quiet" }, first
           ? `★ First bingo: ${first.player.name}, ${L.formatMoment(first.stats.firstBingoAt)}`
           : "No bingo yet.")),
@@ -303,11 +314,17 @@
   }
 
   function lockNotice() {
-    const { lock_at } = data.settings;
-    if (locked()) return el("p", { class: "center quiet" }, `Predictions were locked at the end of ${L.lastOpenDay(lock_at)}.`);
+    const { lock_at, shuffled_at } = data.settings;
+    const canShuffle = shuffled_at !== undefined; // false until the newest setup.sql was run
+    if (locked()) {
+      return el("p", { class: "center quiet" }, `Predictions were locked at the end of ${L.lastOpenDay(lock_at)}. `,
+        L.isShuffled(data.settings) ? "Then every card was shuffled once."
+          : canShuffle && "The final shuffle is still to come. Please reload the page.");
+    }
     const days = Math.ceil((Date.parse(lock_at) - api.now().getTime()) / 86400000);
     return el("p", { class: "center" }, `Cards lock at the end of ${L.lastOpenDay(lock_at)}, New York time. `,
-      el("strong", {}, days <= 1 ? "Less than a day left." : `${days} days left.`));
+      el("strong", {}, days <= 1 ? "Less than a day left." : `${days} days left.`),
+      canShuffle && " Then every card is shuffled once, so nobody can plan a line.");
   }
 
   function miniCard({ player, stats }, open) {
